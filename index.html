@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Orb Clash Cards</title>
+<style>
+  html, body { margin:0; padding:0; overflow:hidden; background:#222; font-family:sans-serif; color:white; }
+  canvas { display:block; }
+  #cards { position:absolute; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:10px; }
+  .card { width:12vw; height:12vw; max-width:70px; max-height:70px; border-radius:8px; display:flex; align-items:center; justify-content:center; background:#555; cursor:pointer; font-size:3vw; text-align:center; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="cards"></div>
+
+<script>
+// Canvas setup
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas(){
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// Bases scaled to screen
+let playerBase = { x:canvas.width*0.1, y:canvas.height/2, radius:canvas.height*0.1, color:'blue', health:1000 };
+let enemyBase = { x:canvas.width*0.9, y:canvas.height/2, radius:canvas.height*0.1, color:'red', health:1000 };
+
+// Orbs array
+let orbs = [];
+
+// Cards container
+const cardsContainer = document.getElementById('cards');
+
+// Card definitions
+const cardPool = [
+  { name:'Musketeer', type:'ranged', color:'cyan', damage:50, speed:0.01 },
+  { name:'Giant', type:'melee', color:'green', damage:196, speed:0.003 },
+  { name:'Knight', type:'melee', color:'purple', damage:128, speed:0.004 },
+  { name:'Mini P.E.K.K.A', type:'melee', color:'blue', damage:500, speed:0.005 }
+];
+
+let playerCards = [];
+
+// Generate 4 random cards
+function generatePlayerCards() {
+  playerCards = [];
+  let tempPool = [...cardPool];
+  for (let i=0;i<4;i++){
+    let idx = Math.floor(Math.random()*tempPool.length);
+    playerCards.push(tempPool[idx]);
+    tempPool.splice(idx,1);
+  }
+  renderCards();
+}
+
+// Render card buttons
+function renderCards(){
+  cardsContainer.innerHTML='';
+  playerCards.forEach((card,index)=>{
+    const div = document.createElement('div');
+    div.classList.add('card');
+    div.style.background = card.color;
+    div.textContent = card.name;
+    div.addEventListener('click',()=>playCard(index));
+    cardsContainer.appendChild(div);
+  });
+}
+
+// Spawn an orb
+function spawnOrb(x,y,card){
+  let orbColor = card.color;
+  let orbDamage = card.damage;
+  let orbSpeed = card.speed*canvas.width; // scale with screen width
+  if(card.name==='Mini P.E.K.K.A' && card.evolved){
+    orbColor = 'rainbow';
+    orbDamage = 1000;
+    orbSpeed = 0.006*canvas.width;
+  }
+  orbs.push({ x, y, color: orbColor, damage: orbDamage, speed:orbSpeed, target: enemyBase, type: card.type, originalCard: card });
+}
+
+// Play a card
+function playCard(index){
+  const card = playerCards[index];
+  spawnOrb(playerBase.x, playerBase.y, card);
+
+  if(card.name==='Mini P.E.K.K.A'){
+    card.evolved = true;
+    playerCards[index]=card;
+  } else {
+    const availableCards = cardPool.filter(c=>!playerCards.includes(c));
+    const newCard = availableCards[Math.floor(Math.random()*availableCards.length)];
+    playerCards[index]=newCard;
+  }
+  renderCards();
+}
+
+// Game loop
+function update(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // Update base positions
+  playerBase.x = canvas.width*0.1;
+  playerBase.y = canvas.height/2;
+  playerBase.radius = canvas.height*0.1;
+  enemyBase.x = canvas.width*0.9;
+  enemyBase.y = canvas.height/2;
+  enemyBase.radius = canvas.height*0.1;
+
+  // Draw bases
+  ctx.fillStyle = playerBase.color;
+  ctx.beginPath();
+  ctx.arc(playerBase.x,playerBase.y,playerBase.radius,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.fillStyle = enemyBase.color;
+  ctx.beginPath();
+  ctx.arc(enemyBase.x,enemyBase.y,enemyBase.radius,0,Math.PI*2);
+  ctx.fill();
+
+  // Update orbs
+  for(let i=orbs.length-1;i>=0;i--){
+    const orb = orbs[i];
+    let dx = orb.target.x - orb.x;
+    let dy = orb.target.y - orb.y;
+    let dist = Math.sqrt(dx*dx + dy*dy);
+    orb.x += (dx/dist)*orb.speed;
+    orb.y += (dy/dist)*orb.speed;
+
+    // Draw orb
+    if(orb.color==='rainbow'){
+      const gradient = ctx.createRadialGradient(orb.x, orb.y,0,orb.x, orb.y, canvas.height*0.02);
+      gradient.addColorStop(0,'red'); gradient.addColorStop(0.25,'orange');
+      gradient.addColorStop(0.5,'yellow'); gradient.addColorStop(0.75,'green'); gradient.addColorStop(1,'blue');
+      ctx.fillStyle = gradient;
+    } else {
+      ctx.fillStyle = orb.color;
+    }
+
+    ctx.beginPath();
+    ctx.arc(orb.x,orb.y,canvas.height*0.02,0,Math.PI*2);
+    ctx.fill();
+
+    // Collision
+    if(dist<orb.target.radius+canvas.height*0.02){
+      orb.target.health-=orb.damage;
+      orbs.splice(i,1);
+    }
+  }
+
+  // Draw health
+  ctx.fillStyle='white';
+  ctx.font = `${Math.floor(canvas.height*0.03)}px sans-serif`;
+  ctx.fillText('Player Health: '+playerBase.health,20,canvas.height*0.05);
+  ctx.fillText('Enemy Health: '+enemyBase.health,canvas.width-220,canvas.height*0.05);
+
+  requestAnimationFrame(update);
+}
+
+// Enemy spawns random orbs
+setInterval(()=>{
+  const enemyCard = cardPool[Math.floor(Math.random()*cardPool.length)];
+  orbs.push({ x:enemyBase.x, y:enemyBase.y, color:enemyCard.color, damage:enemyCard.damage, speed:enemyCard.speed*canvas.width, target:playerBase, type:enemyCard.type });
+},1200);
+
+generatePlayerCards();
+update();
+</script>
+</body>
+</html>
